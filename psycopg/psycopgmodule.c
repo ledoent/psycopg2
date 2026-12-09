@@ -1016,6 +1016,19 @@ INIT_MODULE(_psycopg)(void)
     module = PyModule_Create(&psycopgmodule);
     if (!module) { goto error; }
 
+#ifdef Py_GIL_DISABLED
+    /* Free-threaded Python. The global registries (adapters, typecasters,
+     * encodings) are read with strong references, so a concurrent
+     * register_adapter() or register_type() can't free an entry in use; the
+     * objects that used to be created lazily on first use are created below,
+     * before any other thread can see the module; libpq calls on a connection
+     * stay serialized by its own lock, always taken with the thread
+     * detached. */
+    if (PyUnstable_Module_SetGIL(module, Py_MOD_GIL_NOT_USED) < 0) {
+        goto error;
+    }
+#endif
+
     if (0 > psyco_utils_init()) { goto error; }
     if (0 > xid_regex_init()) { goto error; }
 

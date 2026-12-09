@@ -34,6 +34,18 @@
 
 HIDDEN PyObject *wait_callback = NULL;
 
+/* On free-threaded Python, set_wait_callback() could free the old callback
+ * while another thread is about to take a reference to it: guard the pointer.
+ * Under the GIL the read and the Py_INCREF were already atomic. */
+#ifdef Py_GIL_DISABLED
+static PyMutex wait_callback_mutex = {0};
+#define WAIT_CALLBACK_LOCK() PyMutex_Lock(&wait_callback_mutex)
+#define WAIT_CALLBACK_UNLOCK() PyMutex_Unlock(&wait_callback_mutex)
+#else
+#define WAIT_CALLBACK_LOCK()
+#define WAIT_CALLBACK_UNLOCK()
+#endif
+
 static PyObject *have_wait_callback(void);
 static void green_panic(connectionObject *conn);
 
@@ -44,15 +56,20 @@ static void green_panic(connectionObject *conn);
 PyObject *
 psyco_set_wait_callback(PyObject *self, PyObject *obj)
 {
-    Py_XDECREF(wait_callback);
+    PyObject *old;
 
-    if (obj != Py_None) {
-        wait_callback = obj;
-        Py_INCREF(obj);
+    if (obj == Py_None) {
+        obj = NULL;
     }
-    else {
-        wait_callback = NULL;
-    }
+    Py_XINCREF(obj);
+
+    WAIT_CALLBACK_LOCK();
+    old = wait_callback;
+    wait_callback = obj;
+    WAIT_CALLBACK_UNLOCK();
+
+    /* Outside the lock: freeing the old callback can run Python code. */
+    Py_XDECREF(old);
 
     Py_RETURN_NONE;
 }
@@ -67,12 +84,14 @@ psyco_get_wait_callback(PyObject *self, PyObject *obj)
 {
     PyObject *ret;
 
+    WAIT_CALLBACK_LOCK();
     ret = wait_callback;
-    if (!ret) {
-        ret = Py_None;
-    }
+    Py_XINCREF(ret);
+    WAIT_CALLBACK_UNLOCK();
 
-    Py_INCREF(ret);
+    if (!ret) {
+        Py_RETURN_NONE;
+    }
     return ret;
 }
 
@@ -81,7 +100,13 @@ psyco_get_wait_callback(PyObject *self, PyObject *obj)
 int
 psyco_green()
 {
-    return (NULL != wait_callback);
+    int rv;
+
+    WAIT_CALLBACK_LOCK();
+    rv = (NULL != wait_callback);
+    WAIT_CALLBACK_UNLOCK();
+
+    return rv;
 }
 
 /* Return the wait callback if available.
@@ -95,12 +120,15 @@ have_wait_callback()
 {
     PyObject *cb;
 
+    WAIT_CALLBACK_LOCK();
     cb = wait_callback;
+    Py_XINCREF(cb);
+    WAIT_CALLBACK_UNLOCK();
+
     if (!cb) {
         PyErr_SetString(OperationalError, "wait callback not available");
         return NULL;
     }
-    Py_INCREF(cb);
     return cb;
 }
 
