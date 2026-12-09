@@ -81,9 +81,11 @@ exit:
 
 /* Check if one of `obj` superclasses has an adapter for `proto`.
  *
- * If it does, return a *borrowed reference* to the adapter, else to None.
+ * If it does, return a new reference to the adapter, else to None; NULL on
+ * error. A new reference, as register_adapter() can replace the entry: on
+ * free-threaded Python, in another thread while we use the adapter.
  */
-BORROWED static PyObject *
+static PyObject *
 _get_superclass_adapter(PyObject *obj, PyObject *proto)
 {
     PyTypeObject *type;
@@ -94,7 +96,7 @@ _get_superclass_adapter(PyObject *obj, PyObject *proto)
     type = Py_TYPE(obj);
     if (!(type->tp_mro)) {
         /* has no mro */
-        return Py_None;
+        Py_RETURN_NONE;
     }
 
     /* Walk the mro from the most specific subclass. */
@@ -102,7 +104,10 @@ _get_superclass_adapter(PyObject *obj, PyObject *proto)
     for (i = 1, ii = PyTuple_GET_SIZE(mro); i < ii; ++i) {
         st = PyTuple_GET_ITEM(mro, i);
         if (!(key = PyTuple_Pack(2, st, proto))) { return NULL; }
-        adapter = PyDict_GetItem(psyco_adapters, key);
+        if (PyDict_GetItemRef(psyco_adapters, key, &adapter) < 0) {
+            Py_DECREF(key);
+            return NULL;
+        }
         Py_DECREF(key);
 
         if (adapter) {
@@ -124,7 +129,7 @@ _get_superclass_adapter(PyObject *obj, PyObject *proto)
             return adapter;
         }
     }
-    return Py_None;
+    Py_RETURN_NONE;
 }
 
 
@@ -145,10 +150,14 @@ microprotocols_adapt(PyObject *obj, PyObject *proto, PyObject *alt)
 
     /* look for an adapter in the registry */
     if (!(key = PyTuple_Pack(2, Py_TYPE(obj), proto))) { return NULL; }
-    adapter = PyDict_GetItem(psyco_adapters, key);
+    if (PyDict_GetItemRef(psyco_adapters, key, &adapter) < 0) {
+        Py_DECREF(key);
+        return NULL;
+    }
     Py_DECREF(key);
     if (adapter) {
         adapted = PyObject_CallFunctionObjArgs(adapter, obj, NULL);
+        Py_DECREF(adapter);
         return adapted;
     }
 
@@ -196,8 +205,10 @@ microprotocols_adapt(PyObject *obj, PyObject *proto, PyObject *alt)
     }
     if (Py_None != adapter) {
         adapted = PyObject_CallFunctionObjArgs(adapter, obj, NULL);
+        Py_DECREF(adapter);
         return adapted;
     }
+    Py_DECREF(adapter);
 
     /* else set the right exception and return NULL */
     PyOS_snprintf(buffer, 255, "can't adapt type '%s'",

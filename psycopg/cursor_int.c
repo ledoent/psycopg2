@@ -36,32 +36,41 @@
  * Return the most specific type caster, from cursor to connection to global.
  * If no type caster is found, return the default one.
  *
- * Return a borrowed reference.
+ * Return a new reference, NULL on error. Not a borrowed one: register_type()
+ * can replace a dict entry, which on free-threaded Python can happen in
+ * another thread while we use the caster.
  */
 
-BORROWED PyObject *
+PyObject *
 curs_get_cast(cursorObject *self, PyObject *oid)
 {
     PyObject *cast;
 
     /* cursor lookup */
     if (self->string_types != NULL && self->string_types != Py_None) {
-        cast = PyDict_GetItem(self->string_types, oid);
+        if (PyDict_GetItemRef(self->string_types, oid, &cast) < 0) {
+            return NULL;
+        }
         Dprintf("curs_get_cast:        per-cursor dict: %p", cast);
         if (cast) { return cast; }
     }
 
     /* connection lookup */
-    cast = PyDict_GetItem(self->conn->string_types, oid);
+    if (PyDict_GetItemRef(self->conn->string_types, oid, &cast) < 0) {
+        return NULL;
+    }
     Dprintf("curs_get_cast:        per-connection dict: %p", cast);
     if (cast) { return cast; }
 
     /* global lookup */
-    cast = PyDict_GetItem(psyco_types, oid);
+    if (PyDict_GetItemRef(psyco_types, oid, &cast) < 0) {
+        return NULL;
+    }
     Dprintf("curs_get_cast:        global dict: %p", cast);
     if (cast) { return cast; }
 
     /* fallback */
+    Py_INCREF(psyco_default_cast);
     return psyco_default_cast;
 }
 

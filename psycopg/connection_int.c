@@ -444,12 +444,15 @@ conn_pgenc_to_pyenc(const char *encoding, char **clean_encoding)
     PyObject *rv = NULL;
 
     if (0 > clear_encoding_name(encoding, &pgenc)) { goto exit; }
-    if (!(rv = PyDict_GetItemString(psycoEncodings, pgenc))) {
-        PyErr_Format(OperationalError,
-            "no Python encoding for PostgreSQL encoding '%s'", pgenc);
+    /* A new reference straight from the dict: extensions.encodings can be
+     * changed at runtime, on free-threaded Python by another thread. */
+    if (PyDict_GetItemStringRef(psycoEncodings, pgenc, &rv) <= 0) {
+        if (!PyErr_Occurred()) {
+            PyErr_Format(OperationalError,
+                "no Python encoding for PostgreSQL encoding '%s'", pgenc);
+        }
         goto exit;
     }
-    Py_INCREF(rv);
 
     if (clean_encoding) {
         *clean_encoding = pgenc;
@@ -1045,20 +1048,22 @@ _conn_poll_setup_async(connectionObject *self)
 
 static cursorObject *
 _conn_get_async_cursor(connectionObject *self) {
-    PyObject *py_curs;
+    PyObject *py_curs = NULL;
+    int rv;
 
-    if (!(py_curs = psyco_weakref_get_object(self->async_cursor))) {
+    /* A strong reference: on free-threaded Python the cursor could be freed
+     * by another thread between a borrowed lookup and its Py_INCREF. */
+    if ((rv = PyWeakref_GetRef(self->async_cursor, &py_curs)) < 0) {
         PyErr_SetString(PyExc_SystemError,
             "got null dereferencing cursor weakref");
         goto error;
     }
-    if (Py_None == py_curs) {
+    if (rv == 0) {
         PyErr_SetString(InterfaceError,
             "the asynchronous cursor has disappeared");
         goto error;
     }
 
-    Py_INCREF(py_curs);
     return (cursorObject *)py_curs;
 
 error:

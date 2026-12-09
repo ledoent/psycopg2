@@ -1019,13 +1019,14 @@ _get_cast(cursorObject *curs, PGresult *pgres, int i)
     if (cast == psyco_default_binary_cast && PQbinaryTuples(pgres)) {
         Dprintf("_pq_fetch_tuples: Binary cursor and "
                 "binary field: %u using default cast", ftype);
+        Py_DECREF(cast);
+        Py_INCREF(psyco_default_cast);
         cast = psyco_default_cast;
     }
 
     Dprintf("_pq_fetch_tuples: using cast at %p for type %u", cast, ftype);
 
-    /* success */
-    Py_INCREF(cast);
+    /* success: curs_get_cast() gave us a new reference */
     rv = cast;
 
 exit:

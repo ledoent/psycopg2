@@ -92,7 +92,7 @@ struct cursorObject {
 
 
 /* C-callable functions in cursor_int.c and cursor_type.c */
-BORROWED HIDDEN PyObject *curs_get_cast(cursorObject *self, PyObject *oid);
+HIDDEN PyObject *curs_get_cast(cursorObject *self, PyObject *oid);
 HIDDEN void curs_reset(cursorObject *self);
 RAISES_NEG HIDDEN int curs_withhold_set(cursorObject *self, PyObject *pyvalue);
 RAISES_NEG HIDDEN int curs_scrollable_set(cursorObject *self, PyObject *pyvalue);

@@ -633,12 +633,15 @@ curs_cast(cursorObject *self, PyObject *args)
     PyObject *oid;
     PyObject *s;
     PyObject *cast;
+    PyObject *rv;
 
     if (!PyArg_ParseTuple(args, "OO", &oid, &s))
         return NULL;
 
-    cast = curs_get_cast(self, oid);
-    return PyObject_CallFunctionObjArgs(cast, s, (PyObject *)self, NULL);
+    if (!(cast = curs_get_cast(self, oid))) { return NULL; }
+    rv = PyObject_CallFunctionObjArgs(cast, s, (PyObject *)self, NULL);
+    Py_DECREF(cast);
+    return rv;
 }
 
 

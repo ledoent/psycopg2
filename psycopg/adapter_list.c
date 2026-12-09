@@ -69,7 +69,11 @@ list_quote(listObject *self)
     memset(qs, 0, len * sizeof(PyObject *));
 
     for (i = 0; i < len; i++) {
-        PyObject *wrapped = PyList_GET_ITEM(self->wrapped, i);
+        /* A strong reference, and a checked index: the list may change while
+         * we adapt it (an adapter can run Python code, and on free-threaded
+         * Python another thread can change it at any time). */
+        PyObject *wrapped = PyList_GetItemRef(self->wrapped, i);
+        if (!wrapped) { goto exit; }
         if (wrapped == Py_None) {
             Py_INCREF(psyco_null);
             qs[i] = psyco_null;
@@ -77,6 +81,7 @@ list_quote(listObject *self)
         else {
             if (!(qs[i] = microprotocol_getquoted(
                     wrapped, (connectionObject*)self->connection))) {
+                Py_DECREF(wrapped);
                 goto exit;
             }
 
@@ -92,6 +97,7 @@ list_quote(listObject *self)
                     all_nulls = 0;
                     Py_CLEAR(qs[i]);
                     if (!(qs[i] = Bytes_FromString("ARRAY[]"))) {
+                        Py_DECREF(wrapped);
                         goto exit;
                     }
                 }
@@ -100,6 +106,7 @@ list_quote(listObject *self)
                 all_nulls = 0;
             }
         }
+        Py_DECREF(wrapped);
         bufsize += Bytes_GET_SIZE(qs[i]) + 1;      /* this, and a comma */
     }
 
