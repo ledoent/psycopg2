@@ -33,6 +33,9 @@
 
 #include <structmember.h>
 
+/* PyDict_GetItemRef() and friends for the Pythons before 3.13. */
+#include "psycopg/pythoncapi_compat.h"
+
 /* FORMAT_CODE_PY_SSIZE_T is for Py_ssize_t: */
 #define FORMAT_CODE_PY_SSIZE_T "%" PY_FORMAT_SIZE_T "d"
 
