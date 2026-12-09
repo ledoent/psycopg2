@@ -49,4 +49,7 @@ HIDDEN xidObject *xid_from_string(PyObject *s);
 HIDDEN PyObject *xid_get_tid(xidObject *self);
 HIDDEN PyObject *xid_recover(PyObject *conn);
 
+/* Compile the regex used to parse Xid strings; call once, at module init. */
+HIDDEN RAISES_NEG int xid_regex_init(void);
+
 #endif /* PSYCOPG_XID_H */

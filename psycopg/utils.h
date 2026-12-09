@@ -59,6 +59,12 @@ HIDDEN RAISES BORROWED PyObject *psyco_set_error(
 
 HIDDEN PyObject *psyco_get_decimal_type(void);
 
+/* Create the objects the functions above share; call once, at module init. */
+HIDDEN RAISES_NEG int psyco_utils_init(void);
+
+/* The string "append", created by psyco_utils_init(). */
+extern HIDDEN PyObject *psyco_str_append;
+
 HIDDEN BORROWED PyObject *psyco_weakref_get_object(PyObject *);
 
 HIDDEN PyObject *Bytes_Format(PyObject *format, PyObject *args);

@@ -1016,6 +1016,9 @@ INIT_MODULE(_psycopg)(void)
     module = PyModule_Create(&psycopgmodule);
     if (!module) { goto error; }
 
+    if (0 > psyco_utils_init()) { goto error; }
+    if (0 > xid_regex_init()) { goto error; }
+
     if (0 > add_module_constants(module)) { goto error; }
     if (0 > add_module_types(module)) { goto error; }
     if (0 > datetime_init()) { goto error; }

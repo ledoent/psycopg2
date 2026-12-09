@@ -209,6 +209,49 @@ psyco_ensure_text(PyObject *obj)
     }
 }
 
+static int psyco_is_main_interp(void);
+
+/* Objects shared by the functions below. They used to be created lazily, on
+ * first use, by whichever thread got there first: on free-threaded Python two
+ * threads could race to create them. psyco_utils_init() creates them once at
+ * module init, before another thread can see the module; they are read-only
+ * afterwards. */
+HIDDEN PyObject *psyco_str_append = NULL;
+static PyObject *psyco_str_replace = NULL;
+static PyObject *psyco_text_io_base = NULL;  /* io.TextIOBase, or None */
+static PyObject *psyco_decimal_type = NULL;  /* only in the main interpreter */
+
+RAISES_NEG int
+psyco_utils_init(void)
+{
+    PyObject *m;
+
+    if (!(psyco_str_append = Text_FromUTF8("append"))) { return -1; }
+    if (!(psyco_str_replace = Text_FromUTF8("replace"))) { return -1; }
+
+    Dprintf("psyco_utils_init: importing io.TextIOBase");
+    if (!(m = PyImport_ImportModule("io")) || !(psyco_text_io_base =
+            PyObject_GetAttrString(m, "TextIOBase"))) {
+        Dprintf("psyco_utils_init: io.TextIOBase not found");
+        PyErr_Clear();
+        Py_INCREF(Py_None);
+        psyco_text_io_base = Py_None;
+    }
+    Py_XDECREF(m);
+
+    /* Leave the cache empty if it can't be filled here: then
+     * psyco_get_decimal_type() imports it on each call, and reports errors. */
+    if (psyco_is_main_interp()) {
+        if ((m = PyImport_ImportModule("decimal"))) {
+            psyco_decimal_type = PyObject_GetAttrString(m, "Decimal");
+            Py_DECREF(m);
+        }
+        if (!psyco_decimal_type) { PyErr_Clear(); }
+    }
+
+    return 0;
+}
+
 /* Check if a file derives from TextIOBase.
  *
  * Return 1 if it does, else 0, -1 on errors.
@@ -216,30 +259,7 @@ psyco_ensure_text(PyObject *obj)
 int
 psyco_is_text_file(PyObject *f)
 {
-    /* NULL before any call.
-     * then io.TextIOBase if exists, else None. */
-    static PyObject *base;
-
-    /* Try to import os.TextIOBase */
-    if (NULL == base) {
-        PyObject *m;
-        Dprintf("psyco_is_text_file: importing io.TextIOBase");
-        if (!(m = PyImport_ImportModule("io"))) {
-            Dprintf("psyco_is_text_file: io module not found");
-            PyErr_Clear();
-            Py_INCREF(Py_None);
-            base = Py_None;
-        }
-        else {
-            if (!(base = PyObject_GetAttrString(m, "TextIOBase"))) {
-                Dprintf("psyco_is_text_file: io.TextIOBase not found");
-                PyErr_Clear();
-                Py_INCREF(Py_None);
-                base = Py_None;
-            }
-        }
-        Py_XDECREF(m);
-    }
+    PyObject *base = psyco_text_io_base;
 
     if (base != Py_None) {
         return PyObject_IsInstance(f, base);
@@ -312,7 +332,6 @@ exit:
 PyObject *
 psyco_text_from_chars_safe(const char *str, Py_ssize_t len, PyObject *decoder)
 {
-    static PyObject *replace = NULL;
     PyObject *rv = NULL;
     PyObject *b = NULL;
     PyObject *t = NULL;
@@ -322,11 +341,9 @@ psyco_text_from_chars_safe(const char *str, Py_ssize_t len, PyObject *decoder)
     if (len < 0) { len = strlen(str); }
 
     if (decoder) {
-        if (!replace) {
-            if (!(replace = PyUnicode_FromString("replace"))) { goto exit; }
-        }
         if (!(b = PyBytes_FromStringAndSize(str, len))) { goto exit; }
-        if (!(t = PyObject_CallFunctionObjArgs(decoder, b, replace, NULL))) {
+        if (!(t = PyObject_CallFunctionObjArgs(
+                decoder, b, psyco_str_replace, NULL))) {
             goto exit;
         }
 
@@ -406,21 +423,20 @@ psyco_is_main_interp(void)
    Return a new reference to the decimal type.
 
    The function returns a cached version of the object, but only in the main
-   interpreter because subinterpreters are confusing.
+   interpreter because subinterpreters are confusing. The cache is filled by
+   psyco_utils_init(), if the module is first imported in the main interpreter.
 */
 
 PyObject *
 psyco_get_decimal_type(void)
 {
-    static PyObject *cachedType = NULL;
     PyObject *decimalType = NULL;
     PyObject *decimal;
 
     /* Use the cached object if running from the main interpreter. */
-    int can_cache = psyco_is_main_interp();
-    if (can_cache && cachedType) {
-        Py_INCREF(cachedType);
-        return cachedType;
+    if (psyco_decimal_type && psyco_is_main_interp()) {
+        Py_INCREF(psyco_decimal_type);
+        return psyco_decimal_type;
     }
 
     /* Get a new reference to the Decimal type. */
@@ -431,12 +447,6 @@ psyco_get_decimal_type(void)
     }
     else {
         decimalType = NULL;
-    }
-
-    /* Store the object from future uses. */
-    if (can_cache && !cachedType && decimalType) {
-        Py_INCREF(decimalType);
-        cachedType = decimalType;
     }
 
     return decimalType;

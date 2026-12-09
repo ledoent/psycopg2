@@ -424,39 +424,40 @@ exit:
 }
 
 
+/* The regex object to parse a Xid string, compiled by xid_regex_init() at
+ * module init: compiling it lazily, on first use, could race on free-threaded
+ * Python. */
+static PyObject *xid_parse_regex = NULL;
+
+RAISES_NEG int
+xid_regex_init(void) {
+    PyObject *re_mod = NULL;
+    PyObject *comp = NULL;
+    int rv = -1;
+
+    Dprintf("compiling regexp to parse transaction id");
+
+    if (!(re_mod = PyImport_ImportModule("re"))) { goto exit; }
+    if (!(comp = PyObject_GetAttrString(re_mod, "compile"))) { goto exit; }
+    if (!(xid_parse_regex = PyObject_CallFunction(comp, "s",
+            "^(\\d+)_([^_]*)_([^_]*)$"))) {
+        goto exit;
+    }
+    rv = 0;
+
+exit:
+    Py_XDECREF(comp);
+    Py_XDECREF(re_mod);
+    return rv;
+}
+
 /* Return the regex object to parse a Xid string.
  *
  * Return a borrowed reference. */
 
 BORROWED static PyObject *
 _xid_get_parse_regex(void) {
-    static PyObject *rv;
-
-    if (!rv) {
-        PyObject *re_mod = NULL;
-        PyObject *comp = NULL;
-        PyObject *regex = NULL;
-
-        Dprintf("compiling regexp to parse transaction id");
-
-        if (!(re_mod = PyImport_ImportModule("re"))) { goto exit; }
-        if (!(comp = PyObject_GetAttrString(re_mod, "compile"))) { goto exit; }
-        if (!(regex = PyObject_CallFunction(comp, "s",
-                "^(\\d+)_([^_]*)_([^_]*)$"))) {
-            goto exit;
-        }
-
-        /* Good, compiled. */
-        rv = regex;
-        regex = NULL;
-
-exit:
-        Py_XDECREF(regex);
-        Py_XDECREF(comp);
-        Py_XDECREF(re_mod);
-    }
-
-    return rv;
+    return xid_parse_regex;
 }
 
 /* Try to parse a Xid string representation in a Xid object.

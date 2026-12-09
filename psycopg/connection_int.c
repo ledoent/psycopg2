@@ -201,16 +201,9 @@ conn_notice_process(connectionObject *self)
     struct connectionObject_notice *notice;
     PyObject *msg = NULL;
     PyObject *tmp = NULL;
-    static PyObject *append;
 
     if (NULL == self->notice_pending) {
         return;
-    }
-
-    if (!append) {
-        if (!(append = Text_FromUTF8("append"))) {
-            goto error;
-        }
     }
 
     notice = self->notice_pending;
@@ -220,7 +213,7 @@ conn_notice_process(connectionObject *self)
         if (!(msg = conn_text_from_chars(self, notice->message))) { goto error; }
 
         if (!(tmp = PyObject_CallMethodObjArgs(
-                self->notice_list, append, msg, NULL))) {
+                self->notice_list, psyco_str_append, msg, NULL))) {
 
             goto error;
         }
@@ -286,14 +279,6 @@ conn_notifies_process(connectionObject *self)
     PyObject *pid = NULL, *channel = NULL, *payload = NULL;
     PyObject *tmp = NULL;
 
-    static PyObject *append;
-
-    if (!append) {
-        if (!(append = Text_FromUTF8("append"))) {
-            goto error;
-        }
-    }
-
     while ((pgn = PQnotifies(self->pgconn)) != NULL) {
 
         Dprintf("conn_notifies_process: got NOTIFY from pid %d, msg = %s",
@@ -313,7 +298,7 @@ conn_notifies_process(connectionObject *self)
         Py_DECREF(payload); payload = NULL;
 
         if (!(tmp = PyObject_CallMethodObjArgs(
-                self->notifies, append, notify, NULL))) {
+                self->notifies, psyco_str_append, notify, NULL))) {
             goto error;
         }
         Py_DECREF(tmp); tmp = NULL;
