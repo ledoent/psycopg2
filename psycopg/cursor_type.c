@@ -679,6 +679,11 @@ _psyco_curs_buildrow_fill(cursorObject *self, PyObject *res,
     PyObject *val;
     int rv = -1;
 
+    /* Keeps the typecasters alive, even if one of them, written in Python, runs
+     * another query on this cursor. */
+    PyObject *casts = self->casts;
+    Py_XINCREF(casts);
+
     for (i=0; i < n; i++) {
         if (PQgetisnull(self->pgres, row, i)) {
             str = NULL;
@@ -692,7 +697,7 @@ _psyco_curs_buildrow_fill(cursorObject *self, PyObject *res,
         Dprintf("_psyco_curs_buildrow: row %ld, element %d, len %d",
                 self->row, i, len);
 
-        if (!(val = typecast_cast(PyTuple_GET_ITEM(self->casts, i), str, len,
+        if (!(val = typecast_cast(PyTuple_GET_ITEM(casts, i), str, len,
                             (PyObject*)self))) {
             goto exit;
         }
@@ -714,6 +719,7 @@ _psyco_curs_buildrow_fill(cursorObject *self, PyObject *res,
     rv = 0;
 
 exit:
+    Py_XDECREF(casts);
     return rv;
 }
 

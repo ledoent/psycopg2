@@ -581,10 +581,12 @@ typecast_from_c(typecastObject_initlist *type, PyObject *dict)
 PyObject *
 typecast_cast(PyObject *obj, const char *str, Py_ssize_t len, PyObject *curs)
 {
+    /* The caller keeps `obj` alive. Do not take a reference here: this runs for
+     * every value fetched, the typecasters are shared by all threads, and on a
+     * free-threaded build the threads would contend for the reference count. */
     PyObject *old, *res = NULL;
     typecastObject *self = (typecastObject *)obj;
 
-    Py_INCREF(obj);
     old = ((cursorObject*)curs)->caster;
     ((cursorObject*)curs)->caster = obj;
 
@@ -614,7 +616,6 @@ typecast_cast(PyObject *obj, const char *str, Py_ssize_t len, PyObject *curs)
     }
 
     ((cursorObject*)curs)->caster = old;
-    Py_DECREF(obj);
 
     return res;
 }
